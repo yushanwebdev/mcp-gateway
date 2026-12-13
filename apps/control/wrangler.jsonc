@@ -1,0 +1,70 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "mcp-control-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "fetch_redirect_error"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "CONTROL_URL": "http://localhost:8787",
+    "GATEWAY_URL": "http://localhost:8788",
+    "RECOVERY_EPOCH": "local"
+  },
+  "d1_databases": [
+    {
+      "binding": "IDENTITY_DB",
+      "database_name": "identity-local",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "../../infra/migrations/identity"
+    }
+  ],
+  "services": [
+    {
+      "binding": "CATALOG_ADMIN",
+      "service": "mcp-gateway-local",
+      "entrypoint": "CatalogAdmin"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000002"
+    }
+  ],
+  "assets": {
+    "directory": "../console/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "triggers": {
+    "crons": [
+      "23 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false
+    }
+  },
+  "ratelimits": [
+    {
+      "name": "INBOUND",
+      "namespace_id": "472062",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ]
+}

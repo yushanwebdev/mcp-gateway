@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+.local/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+*.log

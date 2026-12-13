@@ -1,0 +1,33 @@
+{
+  "plugins": ["typescript", "import", "react"],
+  "rules": { "import/no-cycle": "error", "typescript/no-explicit-any": "error" },
+  "overrides": [
+    {
+      "files": ["packages/domain/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": ["cloudflare:*", "@cloudflare/*", "**/apps/**", "**/connectors/**"] }
+        ]
+      }
+    },
+    {
+      "files": ["apps/console/src/**/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "cloudflare:*",
+              "@cloudflare/*",
+              "**/gateway/src/**",
+              "**/control/src/**",
+              "**/connectors/**"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/.wrangler/**", "**/.local/**"]
+}

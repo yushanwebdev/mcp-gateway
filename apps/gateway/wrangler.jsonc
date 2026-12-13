@@ -1,0 +1,59 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "mcp-gateway-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    "fetch_redirect_error"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "CONTROL_URL": "http://localhost:8787",
+    "GATEWAY_URL": "http://localhost:8788",
+    "ALLOWED_ORIGINS": "https://docs.mcp.cloudflare.com",
+    "RELEASE": "local"
+  },
+  "d1_databases": [
+    {
+      "binding": "GATEWAY_DB",
+      "database_name": "gateway-local",
+      "database_id": "00000000-0000-4000-8000-000000000002",
+      "migrations_dir": "../../infra/migrations/gateway"
+    }
+  ],
+  "services": [
+    {
+      "binding": "AUTHZ",
+      "service": "mcp-control-local",
+      "entrypoint": "Authz"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/15 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false
+    }
+  },
+  "ratelimits": [
+    {
+      "name": "INBOUND",
+      "namespace_id": "472061",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    }
+  ]
+}

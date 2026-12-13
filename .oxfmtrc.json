@@ -1,0 +1,14 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "printWidth": 105,
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.wrangler/**",
+    "**/.local/**",
+    "**/wrangler.jsonc",
+    "pnpm-lock.yaml",
+    "**/node_modules/**",
+    "test-results/**"
+  ]
+}
