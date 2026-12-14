@@ -1,9 +1,10 @@
 // Run from an exclusive, protected deployment job. No implicit live mode.
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { domains } from './domains.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const [stage, ...flags] = process.argv.slice(2)
@@ -103,7 +104,7 @@ async function list(path) {
   }
 }
 
-function workerConfig(role, subdomain, epoch, ids) {
+function workerConfig(role, hosts, epoch, ids) {
   const dir = resolve(root, 'apps', role)
   const config = JSON.parse(readFileSync(join(dir, 'wrangler.jsonc'), 'utf8'))
   const isControl = role === 'control'
@@ -113,7 +114,8 @@ function workerConfig(role, subdomain, epoch, ids) {
   config.name = name
   if (stage === 'production')
     config.ratelimits[0].namespace_id = String(Number(config.ratelimits[0].namespace_id) + 10)
-  config.workers_dev = true
+  config.workers_dev = false
+  config.routes = [{ pattern: hosts[role], custom_domain: true, previews_enabled: false }]
   config.preview_urls = false
   config.main = resolve(dir, config.main)
   config.services[0].service = isControl ? gateway : control
@@ -123,8 +125,8 @@ function workerConfig(role, subdomain, epoch, ids) {
   delete config.$schema
   config.vars = {
     MCP_DEPLOYMENT: name,
-    CONTROL_URL: `https://${control}.${subdomain}.workers.dev`,
-    GATEWAY_URL: `https://${gateway}.${subdomain}.workers.dev`,
+    CONTROL_URL: `https://${hosts.control}`,
+    GATEWAY_URL: `https://${hosts.gateway}`,
   }
   if (isControl) {
     config.assets.directory = resolve(dir, config.assets.directory)
@@ -231,7 +233,7 @@ async function recordVersions(label) {
   }
 }
 
-async function provision(dir, domain) {
+async function provision(dir, hosts) {
   const c = await settings(control)
   const g = await settings(gateway)
   if (stagingCI) {
@@ -248,17 +250,27 @@ async function provision(dir, domain) {
   }
   const epoch = c ? c.get('RECOVERY_EPOCH')?.text : crypto.randomUUID()
   check(uuid.test(epoch), 'Missing recovery epoch. Inspect control settings.')
-  if (c)
+  for (const worker of [c, g]) {
+    if (worker)
+      check(
+        worker.get('CONTROL_URL')?.text === 'https://' + hosts.control &&
+          worker.get('GATEWAY_URL')?.text === 'https://' + hosts.gateway,
+        'Worker origins differ. Complete the domain migration before releasing.',
+      )
+  }
+  if (g) check(g.get('KEYRING')?.type === 'secret_text', 'Gateway KEYRING missing.')
+  // Wrangler reconciles the entire set of custom domains on each Worker.
+  const current = await list('/workers/domains')
+  for (const [role, host] of Object.entries(hosts)) {
+    const service = 'mcp-' + role + '-' + stage
     check(
-      c.get('CONTROL_URL')?.text === 'https://' + control + '.' + domain + '.workers.dev',
-      'Control origin changed.',
+      current.every((d) => {
+        if (d.hostname === host) return d.service === service
+        return d.service !== service
+      }),
+      'Unexpected custom domain assignment. Inspect before releasing.',
     )
-  if (g)
-    check(
-      g.get('GATEWAY_URL')?.text === 'https://' + gateway + '.' + domain + '.workers.dev' &&
-        g.get('KEYRING')?.type === 'secret_text',
-      'Gateway origin or KEYRING changed.',
-    )
+  }
   const databases = await list('/d1/database')
   const namespaces = await list('/storage/kv/namespaces')
   if (!c && !g && !flags.includes('--resume-storage')) {
@@ -293,8 +305,8 @@ async function provision(dir, domain) {
     ids[key] = kv ? row.id : row.uuid
     check((kv ? hex : uuid).test(ids[key]), 'Unexpected storage ID.')
   }
-  const ctrl = workerConfig('control', domain, epoch, ids)
-  const gw = workerConfig('gateway', domain, epoch, ids)
+  const ctrl = workerConfig('control', hosts, epoch, ids)
+  const gw = workerConfig('gateway', hosts, epoch, ids)
   for (const config of [ctrl, gw]) {
     wrangler(
       dir,
@@ -319,26 +331,21 @@ async function provision(dir, domain) {
   if (stagingCI) {
     check((await settings(gateway)).get('RELEASE')?.text === release, 'Staging revision mismatch.')
     await recordVersions('Deployed')
-    appendFileSync(env.GITHUB_OUTPUT, 'subdomain=' + domain + '\n')
   }
   console.log(ctrl.vars.CONTROL_URL, ctrl.vars.GATEWAY_URL + '/mcp')
 }
 
 async function run() {
   validate()
-  const domain = live ? (await api('/workers/subdomain')).subdomain : env.WORKERS_SUBDOMAIN || 'example'
-  check(
-    typeof domain === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain),
-    'Configure a workers.dev subdomain first.',
-  )
+  const hosts = domains(stage)
   const dir = mkdtempSync(join(tmpdir(), 'mcp-release-'))
   try {
     const ids = { identity: crypto.randomUUID(), gateway: crypto.randomUUID(), kv: '0'.repeat(32) }
     for (const role of ['control', 'gateway']) {
-      const cfg = workerConfig(role, domain, crypto.randomUUID(), ids)
+      const cfg = workerConfig(role, hosts, crypto.randomUUID(), ids)
       wrangler(dir, cfg, ['deploy', '--dry-run', '--no-autoconfig', '--minify'])
     }
-    if (live) await provision(dir, domain)
+    if (live) await provision(dir, hosts)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

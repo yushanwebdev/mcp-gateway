@@ -69,13 +69,10 @@ jobs:
             exit 1
           fi
       - name: Migrate staging and deploy both Workers
-        id: deploy
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           RELEASE: ${{ github.sha }}
         run: node scripts/release.mjs staging --apply --confirm-free
       - name: Check staging OAuth discovery and anonymous MCP challenge
-        env:
-          WORKERS_SUBDOMAIN: ${{ steps.deploy.outputs.subdomain }}
-        run: node scripts/smoke-staging.ts
+        run: node scripts/smoke.ts staging

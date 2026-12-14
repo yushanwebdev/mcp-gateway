@@ -1,0 +1,56 @@
+name: Check custom domains
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Environment to check without deploying
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+  pull_request:
+    types: [opened, synchronize, labeled]
+permissions:
+  contents: read
+jobs:
+  staging-tls:
+    # During migration the previous origin policy can still return 403.
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check staging HTTPS when the domain map changes
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- scripts/domains.ts; then exit 0; fi
+          for endpoint in mcp-admin-staging.yushanweb.dev/api/session mcp-staging.yushanweb.dev/.well-known/oauth-protected-resource/mcp; do
+            status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' "https://$endpoint")
+            echo "${endpoint%%/*} HTTPS returned $status"
+            case "$status" in
+              200|403) ;;
+              *) exit 1 ;;
+            esac
+          done
+
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'smoke-staging' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check public endpoints without credentials
+        env:
+          STAGE: ${{ inputs.stage || 'staging' }}
+        run: node scripts/smoke.ts "$STAGE"
