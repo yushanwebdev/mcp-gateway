@@ -86,6 +86,8 @@ interface WorkerConfig {
   kv_namespaces?: { binding: string }[]
   services: { binding: string; service: string; entrypoint: string }[]
   compatibility_flags: string[]
+  workers_dev: boolean
+  routes: { pattern: string; custom_domain: boolean; previews_enabled: boolean }[]
   preview_urls: boolean
   observability: { logs: { invocation_logs: boolean }; traces: { enabled: boolean } }
   assets?: { run_worker_first: boolean }
@@ -153,8 +155,19 @@ it.each(['staging', 'production'])(
           database_name: (issuer ? 'mcp-identity-' : 'mcp-gateway-') + stage,
         }),
       ])
-      expect(worker.vars.CONTROL_URL).toBe('https://' + control.name + '.example.workers.dev')
-      expect(worker.vars.GATEWAY_URL).toBe('https://' + gateway.name + '.example.workers.dev')
+      const suffix = stage === 'staging' ? '-staging' : ''
+      const adminHost = 'mcp-admin' + suffix + '.yushanweb.dev'
+      const gatewayHost = 'mcp' + suffix + '.yushanweb.dev'
+      expect(worker.vars.CONTROL_URL).toBe('https://' + adminHost)
+      expect(worker.vars.GATEWAY_URL).toBe('https://' + gatewayHost)
+      expect(worker.workers_dev).toBe(false)
+      expect(worker.routes).toEqual([
+        {
+          pattern: issuer ? adminHost : gatewayHost,
+          custom_domain: true,
+          previews_enabled: false,
+        },
+      ])
       expect(worker.vars).not.toHaveProperty('KEYRING')
       expect(worker.vars).not.toHaveProperty('BOOTSTRAP_SECRET')
       expect(worker.preview_urls).toBe(false)
