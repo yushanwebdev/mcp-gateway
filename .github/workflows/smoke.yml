@@ -14,9 +14,12 @@ on:
 permissions:
   contents: read
 jobs:
-  staging-tls:
+  tls:
     # During migration the previous origin policy can still return 403.
-    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event.action != 'labeled' ||
+       (github.event.label.name == 'tls-production' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -24,10 +27,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check staging HTTPS when the domain map changes
+      - name: Check HTTPS before switching origins
+        env:
+          STAGE: ${{ github.event.label.name == 'tls-production' && 'production' || 'staging' }}
         run: |
-          if git diff --quiet HEAD^1 HEAD -- scripts/domains.ts; then exit 0; fi
-          for endpoint in mcp-admin-staging.yushanweb.dev/api/session mcp-staging.yushanweb.dev/.well-known/oauth-protected-resource/mcp; do
+          suffix=''
+          if [[ "$STAGE" == staging ]]; then
+            if git diff --quiet HEAD^1 HEAD -- scripts/domains.ts; then exit 0; fi
+            suffix='-staging'
+          fi
+          for endpoint in "mcp-admin${suffix}.yushanweb.dev/api/session" "mcp${suffix}.yushanweb.dev/.well-known/oauth-protected-resource/mcp"; do
             status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' "https://$endpoint")
             echo "${endpoint%%/*} HTTPS returned $status"
             case "$status" in
@@ -39,7 +48,8 @@ jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'smoke-staging' && github.event.pull_request.head.repo.full_name == github.repository)
+      ((github.event.label.name == 'smoke-staging' || github.event.label.name == 'smoke-production') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -54,5 +64,5 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Check public endpoints with an anonymous MCP client
         env:
-          STAGE: ${{ inputs.stage || 'staging' }}
+          STAGE: ${{ inputs.stage || (github.event.label.name == 'smoke-production' && 'production' || 'staging') }}
         run: node scripts/smoke.ts "$STAGE"
