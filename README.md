@@ -58,4 +58,4 @@ Stop any process using ports 8787 and 8788 before Playwright. The default browse
 - [Client onboarding and operations](docs/operations.md) covers the pilot, observability, retention, and failure handling.
 - [Maintenance instructions](AGENTS.md) define how to extend and verify the system.
 
-A GitHub Actions verification workflow runs on pull requests and main. It has read-only access and no deployment secrets. Keep paid Actions usage blocked on the account and use the local commands when included minutes run out. Publication is explicit through the release CLI. No domain purchase, paid log sink, or third-party monitoring service is required.
+GitHub Actions verifies pull requests and pushes to `main` without deployment secrets. After [one-time staging setup](docs/deployment.md#automatic-staging-from-main), successful pushes to `main` also deploy and smoke-test the staging pair in a separate job. Keep paid Actions usage blocked on the account and use the local commands when included minutes run out. Production releases remain manual through the release CLI. No domain purchase, paid log sink, or third-party monitoring service is required.

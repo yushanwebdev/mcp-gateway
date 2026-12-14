@@ -28,6 +28,22 @@ The build must populate `apps/console/dist`. Both dry runs bundle real entrypoin
 3. Pin `RELEASE` to the reviewed commit SHA (`GITHUB_SHA` is the fallback). Run the tests and build before injecting deployment credentials. Deploy the same revision verified on staging. Keep fail-fast job steps and protected approval for production.
 4. For the first deploy only, inject two independent secrets directly from a password manager. Generate `BOOTSTRAP_SECRET` from 32 random bytes encoded as unpadded base64url. Set `KEYRING` to a single JSON object shaped like `{"active":"v1","keys":{"v1":"<32 random bytes as padded standard base64>"}}`. Keep an encrypted, separately recoverable backup of the keyring. Do not put either secret in command arguments, build assets, dotenv files or logs.
 
+## Automatic staging from main
+
+The [Verify workflow](../.github/workflows/verify.yml) runs formatting, type checks, lint, tests, the console build, browser tests, both dry runs and the production dependency audit. Only a successful push run for the current tip of `main` can deploy. Pull requests and manual verification runs have no deployment step.
+
+For an existing staging pair, complete owner enrollment, remove bootstrap access and check account capacity as described above. Protect `main` and review changes to workflow files, scripts and dependencies. A token with Workers Scripts Edit can also affect other Workers in the same account. Use a dedicated, account-restricted token with the permissions above and rotate it before expiry.
+
+From a trusted checkout, run `bash scripts/setup-staging.sh` once using an administrator's authenticated GitHub CLI. Check the repository name it prints. The script requires support for GitHub environments with deployment branch rules. It prompts for missing secrets through GitHub CLI. The script applies these settings.
+
+1. Create the `staging` environment under repository Settings → Environments. Allow only the selected branch `main` and no tags.
+2. Add environment secrets `STAGING_CLOUDFLARE_ACCOUNT_ID` and `STAGING_CLOUDFLARE_API_TOKEN`. Keep bootstrap and vault secrets out of Actions.
+3. Set the **repository** Actions variable `STAGING_FREE_CONFIRMED` to `true` after checking Workers Free capacity. Clear it to pause future deployments when limits or billing change. This switch records an operator check and cannot enforce a spending cap.
+
+The next push to `main` starts verification. The staging job rebuilds the verified SHA on a fresh runner and checks the branch tip before releasing. It updates both databases and Workers, logs previous and deployed version IDs, checks the gateway release SHA and probes the public OAuth metadata and anonymous MCP challenge without credentials. Keep manual releases and dashboard edits out of that window. A newer push can cancel verification while an active release runs to completion.
+
+If a deployment or smoke check fails, inspect both Workers and migrations before rerunning the push job for the current commit. There is no automatic rollback. Complete the [manual pilot](operations.md#release-evidence) before promoting that same commit to production.
+
 ## Publish and verify
 
 ```sh

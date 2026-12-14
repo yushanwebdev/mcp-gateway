@@ -1,6 +1,6 @@
 // Run from an exclusive, protected deployment job. No implicit live mode.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const [stage, ...flags] = process.argv.slice(2)
 const live = flags.includes('--apply')
 const env = process.env
+const stagingCI = env.GITHUB_ACTIONS === 'true' && stage === 'staging' && live
 const control = 'mcp-control-' + stage
 const gateway = 'mcp-gateway-' + stage
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
@@ -218,9 +219,28 @@ async function bootstrap(config, entrypoint, secret) {
   await api('/workers/scripts/' + config.name, 'PUT', form)
 }
 
+async function recordVersions(label) {
+  for (const name of [control, gateway]) {
+    const { deployments } = await api('/workers/scripts/' + name + '/deployments')
+    const versions = deployments[0]?.versions
+    check(
+      versions?.length === 1 && versions[0].percentage === 100 && uuid.test(versions[0].version_id),
+      'Expected one fully deployed version of ' + name,
+    )
+    console.log(label, name, versions[0].version_id)
+  }
+}
+
 async function provision(dir, domain) {
   const c = await settings(control)
   const g = await settings(gateway)
+  if (stagingCI) {
+    check(
+      c && g && !c.has('MCP_STUB') && !g.has('MCP_STUB') && !c.has('BOOTSTRAP_SECRET'),
+      'Finish staging enrollment and remove bootstrap access before enabling automation.',
+    )
+    await recordVersions('Previous')
+  }
   // Create control first. A retry may finish the pair only if control is still inert.
   if (!c || !g) {
     check(!g && (!c || c.has('MCP_STUB')), 'Incomplete live deployment. Inspect both Workers manually.')
@@ -295,6 +315,11 @@ async function provision(dir, domain) {
     wrangler(dir, config, ['deploy', '--no-autoconfig', '--minify'], true)
     const deployed = await settings(config.name)
     check(!deployed.has('MCP_STUB'), 'Rollout incomplete.')
+  }
+  if (stagingCI) {
+    check((await settings(gateway)).get('RELEASE')?.text === release, 'Staging revision mismatch.')
+    await recordVersions('Deployed')
+    appendFileSync(env.GITHUB_OUTPUT, 'subdomain=' + domain + '\n')
   }
   console.log(ctrl.vars.CONTROL_URL, ctrl.vars.GATEWAY_URL + '/mcp')
 }
