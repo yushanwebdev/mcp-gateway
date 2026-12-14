@@ -1,3 +1,4 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { domains } from './domains.ts'
 
 // Only query fixed origins. Never follow a URL supplied by a Worker.
@@ -8,17 +9,34 @@ export async function smoke(stage: string, request = fetch) {
   const resource = gateway + '/mcp'
   const metadata = gateway + '/.well-known/oauth-protected-resource/mcp'
   const options = { redirect: 'error', signal: AbortSignal.timeout(30_000) } as const
-  const challenge = await request(resource, {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+  // Exercise the same transport as an MCP client. A network failure or a
+  // generic authorization error without the resource challenge cannot pass.
+  const client = new Client({ name: 'gateway-smoke', version: '1.0.0' })
+  let challenged = false
+  const transport = new StreamableHTTPClientTransport(new URL(resource), {
+    fetch: async (url, init) => {
+      if (
+        String(url) !== resource ||
+        init?.method !== 'POST' ||
+        new Headers(init.headers).has('Authorization')
+      )
+        throw Error('Unexpected client request.')
+      const response = await request(url, { ...init, ...options })
+      challenged =
+        response.status === 401 &&
+        response.headers.get('www-authenticate')?.includes(`Bearer resource_metadata="${metadata}"`) ===
+          true
+      return response
+    },
   })
-  if (
-    challenge.status !== 401 ||
-    !challenge.headers.get('www-authenticate')?.includes(`Bearer resource_metadata="${metadata}"`)
-  )
-    throw Error('Unexpected MCP challenge.')
+  try {
+    await client.connect(transport)
+    throw Error('Unexpected anonymous MCP connection.')
+  } catch {
+    if (!challenged) throw Error('Unexpected MCP challenge.')
+  } finally {
+    await client.close()
+  }
 
   const protectedResource = await request(metadata, options)
   if (!protectedResource.ok) throw Error('Resource metadata unavailable.')
@@ -52,7 +70,9 @@ export async function smoke(stage: string, request = fetch) {
 if (import.meta.main) {
   try {
     await smoke(process.argv[2] ?? '')
-    console.log('OAuth discovery, MCP challenge, owner enrollment and anonymous denial checks passed.')
+    console.log(
+      'MCP SDK challenge, OAuth discovery, owner enrollment and anonymous denial checks passed.',
+    )
   } catch {
     console.error('Smoke check failed. Inspect both Workers before retrying.')
     process.exitCode = 1

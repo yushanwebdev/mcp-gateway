@@ -53,13 +53,16 @@ it.each([
 ] as const)('probes only %s without credentials or redirects', async (stage, host, admin) => {
   const request = fixture({ host, admin })
   await smoke(stage, request)
-  expect(request.mock.calls.map(([url]) => url)).toEqual([
+  expect(request.mock.calls.map(([url]) => String(url))).toEqual([
     host + '/mcp',
     host + '/.well-known/oauth-protected-resource/mcp',
     admin + '/.well-known/oauth-authorization-server',
     admin + '/api/session',
     admin + '/api/state',
   ])
+  const init = request.mock.calls[0]?.[1]
+  expect(init?.method).toBe('POST')
+  expect(JSON.parse(String(init?.body))).toMatchObject({ jsonrpc: '2.0', method: 'initialize' })
   for (const [, options] of request.mock.calls) {
     expect(options?.redirect).toBe('error')
     expect(new Headers(options?.headers).has('authorization')).toBe(false)
@@ -75,4 +78,10 @@ it('rejects anonymous access, missing enrollment and cross-environment metadata'
   const request = fixture()
   await expect(smoke('example.invalid/', request)).rejects.toThrow('stage')
   expect(request).not.toHaveBeenCalled()
+})
+
+it('does not mistake an offline MCP transport for a valid OAuth challenge', async () => {
+  const offline = vi.fn<typeof fetch>().mockRejectedValue(Error('Offline'))
+  await expect(smoke('staging', offline)).rejects.toThrow('challenge')
+  expect(offline).toHaveBeenCalledTimes(1)
 })

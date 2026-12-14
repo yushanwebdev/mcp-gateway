@@ -50,7 +50,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check public endpoints without credentials
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check public endpoints with an anonymous MCP client
         env:
           STAGE: ${{ inputs.stage || 'staging' }}
         run: node scripts/smoke.ts "$STAGE"
